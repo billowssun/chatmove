@@ -1,6 +1,7 @@
 package core
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -179,4 +180,19 @@ func (r *relocator) outputTarget(rel string) string {
 		where = "用户目录"
 	}
 	return filepath.Join(r.target, outputFolderName, where, filepath.FromSlash(path))
+}
+
+// outputPairs maps each packed file that was written outside the working
+// folders from its old path to where outputTarget puts it, so links to it
+// in the conversations open the new copy. They go before the folder and
+// home pairs: a file on the old desktop must not be sent to the new desktop.
+func (r *relocator) outputPairs(entries []*zip.File, oldHome string) [][2]string {
+	var pairs [][2]string
+	for _, f := range entries {
+		if strings.HasPrefix(f.Name, outputPrefix) {
+			old := workspaceOrigin(workspacePrefix+strings.TrimPrefix(f.Name, outputPrefix), oldHome)
+			pairs = append(pairs, [2]string{old, r.outputTarget(f.Name)})
+		}
+	}
+	return pairs
 }

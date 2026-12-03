@@ -10,11 +10,11 @@ import (
 )
 
 func TestPathMover(t *testing.T) {
-	m := &pathMover{oldHomes: []string{`C:\Users\Administrator`}, newHome: `C:\Users\billo`}
+	m := &pathMover{oldHomes: []string{`C:\Users\Administrator`}, newHome: `C:\Users\NewUser`}
 	for in, want := range map[string]string{
-		`C:\Users\Administrator\Documents\Codex\2026-10-01\x`: `C:\Users\billo\Documents\Codex\2026-10-01\x`,
-		`c:\users\administrator`:                              `C:\Users\billo`,
-		`\\?\C:\Users\Administrator\proj`:                     `\\?\C:\Users\billo\proj`,
+		`C:\Users\Administrator\Documents\Codex\2026-10-01\x`: `C:\Users\NewUser\Documents\Codex\2026-10-01\x`,
+		`c:\users\administrator`:                              `C:\Users\NewUser`,
+		`\\?\C:\Users\Administrator\proj`:                     `\\?\C:\Users\NewUser\proj`,
 		`C:\Users\Administrator2\proj`:                        `C:\Users\Administrator2\proj`,
 		`D:\vibe motion`:                                      `D:\vibe motion`,
 	} {
@@ -32,6 +32,14 @@ func TestPathMover(t *testing.T) {
 		`{"file_path":"D:\\vibe motion\\a.txt"}`: `{"file_path":"E:\\迁移\\vibe motion\\a.txt"}`,
 		`{"cwd":"D:\\vibe motion 2"}`:            `{"cwd":"D:\\vibe motion 2"}`,
 		`{"cwd":"\\\\?\\D:\\vibe motion\\src"}`:  `{"cwd":"\\\\?\\E:\\迁移\\vibe motion\\src"}`,
+		// links in messages and commands end in other ways
+		`{"text":"工作目录: D:\\vibe motion\n下一行"}`:                     `{"text":"工作目录: E:\\迁移\\vibe motion\n下一行"}`,
+		`{"arguments":"{\"workdir\":\"D:\\\\vibe motion\"}"}`:       `{"arguments":"{\"workdir\":\"E:\\\\迁移\\\\vibe motion\"}"}`,
+		`{"arguments":"{\"cmd\":\"ls D:\\\\vibe motion\\\\out\"}"}`: `{"arguments":"{\"cmd\":\"ls E:\\\\迁移\\\\vibe motion\\\\out\"}"}`,
+		`{"text":"[项目](D:\\vibe motion)"}`:                          `{"text":"[项目](E:\\迁移\\vibe motion)"}`,
+		`{"text":"放在 D:\\vibe motion，打开看看"}`:                        `{"text":"放在 E:\\迁移\\vibe motion，打开看看"}`,
+		`{"cmd":"ls 'D:\\vibe motion'; ls D:\\vibe motion/out"}`:    `{"cmd":"ls 'E:\\迁移\\vibe motion'; ls E:\\迁移\\vibe motion/out"}`,
+		`{"text":"D:\\vibe motion 2 和 D:\\vibe motionX"}`:           `{"text":"D:\\vibe motion 2 和 D:\\vibe motionX"}`,
 	} {
 		if got := string(rw.line([]byte(in))); got != want {
 			t.Errorf("rewrite %s = %s, want %s", in, got, want)
@@ -104,7 +112,7 @@ func TestMigrateToNewMachine(t *testing.T) {
 	for _, app := range []App{AppClaude, AppCodex} {
 		want[app] = GetStats(app, src)
 		zips[app] = filepath.Join(tmp, string(app)+".zip")
-		res, err := Export(app, src, zips[app], nil)
+		res, err := Export(app, src, zips[app], nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

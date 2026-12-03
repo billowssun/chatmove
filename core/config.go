@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -96,12 +95,23 @@ func (c *Config) StatePath() string {
 	return strings.TrimSuffix(c.path, filepath.Ext(c.path)) + ".state.json"
 }
 
-var nonAlnum = regexp.MustCompile(`[^a-zA-Z0-9]`)
-
 // claudeProjectName mirrors how Claude Code names project folders under
-// ~/.claude/projects: every non-alphanumeric character becomes '-'.
+// ~/.claude/projects: every non-alphanumeric character becomes '-'. Claude
+// Code does this on JavaScript strings, so a character outside the Basic
+// Multilingual Plane (an emoji, a rare CJK character) counts twice.
 func claudeProjectName(p string) string {
-	return nonAlnum.ReplaceAllString(p, "-")
+	var b strings.Builder
+	for _, r := range p {
+		switch {
+		case r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'):
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			b.WriteString("--")
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }
 
 // projectMaps returns remote->local and local->remote folder-name maps for

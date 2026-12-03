@@ -66,7 +66,17 @@ func dirExists(p string) bool {
 	return err == nil && info.IsDir()
 }
 
-func (a *App) Export(app string) Outcome {
+// Conversations lists what the app shows, for the export picker.
+func (a *App) Conversations(app string) []core.Conversation {
+	list, _ := core.ListConversations(parseApp(app), a.paths)
+	if list == nil {
+		list = []core.Conversation{}
+	}
+	return list
+}
+
+// Export packs the picked conversations; ids is null to pack every one.
+func (a *App) Export(app string, ids []string) Outcome {
 	if !a.busy.CompareAndSwap(false, true) {
 		return Outcome{Code: "busy", Error: "上一个任务还没完成"}
 	}
@@ -88,7 +98,7 @@ func (a *App) Export(app string) Outcome {
 		out += ".zip"
 	}
 	runtime.EventsEmit(a.ctx, "started", "export")
-	res, err := core.Export(ap, a.paths, out, a.progress)
+	res, err := core.Export(ap, a.paths, out, ids, a.progress)
 	if err != nil {
 		return Outcome{Error: err.Error()}
 	}

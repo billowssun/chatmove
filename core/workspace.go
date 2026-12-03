@@ -148,6 +148,14 @@ func addTree(files map[string]localFile, dir, prefix string) {
 			if p != dir && skipDirs[d.Name()] {
 				return filepath.SkipDir
 			}
+			// An empty folder (an outputs folder not written yet) travels
+			// as a folder entry, so a link to it still opens.
+			if ents, err := os.ReadDir(p); err == nil && len(ents) == 0 {
+				rel, _ := filepath.Rel(dir, p)
+				if info, err := d.Info(); err == nil && rel != "." {
+					files[prefix+filepath.ToSlash(rel)+"/"] = localFile{p, 0, info.ModTime().UnixNano()}
+				}
+			}
 			return nil
 		}
 		if !d.Type().IsRegular() || strings.HasSuffix(p, tmpSuffix) {

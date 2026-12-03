@@ -203,6 +203,43 @@ header { display: flex; align-items: center; gap: 14px; }
 .folder .btn { padding: 8px 14px; font-size: 13px; }
 .guide-hint { font-size: 12px; color: var(--text-3); margin-top: 10px; max-width: 600px; }
 
+/* pick: which conversations to export */
+#v-pick { justify-content: flex-start; padding-top: 40px; }
+.pick-head { display: flex; align-items: center; gap: 12px; }
+.pick-head h2 { font-size: 19px; font-weight: 650; flex: 1; }
+.search {
+  width: 220px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line-strong);
+  background: var(--surface); color: var(--text); font: inherit; font-size: 13px; outline: none;
+}
+.search:focus { border-color: var(--accent); }
+.list {
+  flex: 1; min-height: 0; overflow-y: auto; margin-top: 14px; user-select: text;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow);
+}
+.mode-h {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px;
+  padding: 11px 16px; font-size: 14px; font-weight: 680; background: var(--surface-2);
+  border-bottom: 1px solid var(--line-strong); cursor: pointer;
+}
+.mode-h .tag { font-size: 11.5px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 2px 8px; border-radius: 99px; }
+.mode-h .n, .proj .n { color: var(--text-3); font-weight: 400; font-size: 12.5px; }
+.proj { display: flex; align-items: center; gap: 10px; padding: 9px 16px 9px 26px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.proj:hover, .row:hover { background: var(--accent-soft); }
+.proj .chev { width: 14px; height: 14px; flex: none; color: var(--text-3); transition: transform .18s; }
+.proj.open .chev { transform: rotate(90deg); }
+.proj .name { font-size: 13.5px; font-weight: 620; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj .path { flex: 1; min-width: 0; font-size: 12px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 10px; padding: 8px 16px 8px 74px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.row .t { flex: 1; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .d { font-size: 12px; color: var(--text-3); flex: none; font-variant-numeric: tabular-nums; }
+.pick-note { font-size: 12px; color: var(--text-3); margin-top: 8px; }
+.list input[type=checkbox], .pick-foot input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); flex: none; cursor: pointer; }
+.list .empty { padding: 40px; text-align: center; color: var(--text-2); font-size: 13.5px; }
+.pick-foot { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 13px; color: var(--text-2); }
+.pick-foot label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.pick-foot .grow { flex: 1; }
+.btn:disabled { opacity: .45; pointer-events: none; }
+
 footer { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12px; color: var(--text-3); margin-top: 14px; }
 footer svg { width: 13px; height: 13px; }
 
@@ -264,13 +301,29 @@ footer svg { width: 13px; height: 13px; }
         <button class="action" data-do="export">
           <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M4 14v4a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/></svg></div>
           <h3>导出</h3>
-          <p>把聊天记录、对话用到的项目文件和生成的图片打包成一个 .zip 文件，拷到新电脑就能接着用。</p>
+          <p>勾选要带走的对话，连同它们用到的项目文件和生成的图片，打包成一个 .zip 文件，拷到新电脑就能接着用。</p>
         </button>
         <button class="action" data-do="import">
           <div class="glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 14v4a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/></svg></div>
           <h3>导入</h3>
           <p>选择之前导出的 .zip 文件，再选一个新文件夹，对话用到的所有文件都放在那里。</p>
         </button>
+      </div>
+    </section>
+
+    <!-- pick the conversations to export -->
+    <section class="view" id="v-pick">
+      <button class="back" data-go="choose"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>返回</button>
+      <div class="pick-head">
+        <h2>选择要导出的对话</h2>
+        <input class="search" id="pick-search" type="search" placeholder="搜索对话标题或项目">
+      </div>
+      <div class="list" id="pick-list"></div>
+      <p class="pick-note" id="pick-note"></p>
+      <div class="pick-foot">
+        <label><input type="checkbox" id="pick-all">全选</label>
+        <span class="grow" id="pick-count"></span>
+        <button class="btn primary" id="pick-go">导出选中的对话</button>
       </div>
     </section>
 
@@ -435,7 +488,7 @@ function handle(o, retryPath) {
       buttons: [button("在文件夹中显示", "ghost", () => api().Reveal(r.path)), button("完成", "primary", home)],
     });
   } else {
-    const nothing = r.added + r.updated === 0;
+    const nothing = r.added + r.updated + (r.listed || 0) === 0;
     const notes = [];
     if (r.note) notes.push(r.note);
     if (r.kept) notes.push(`${r.kept} 个文件和文件夹里已有的同名文件内容不同，两份都保留了，导入的那份文件名后面带「(导入)」。`);
@@ -449,6 +502,110 @@ function handle(o, retryPath) {
       buttons: [button("打开文件夹", "ghost", () => api().Reveal(r.target)), button("完成", "primary", home)],
     });
   }
+}
+
+let convs = [];         // what the app lists, for the export picker
+let picked = new Set(); // ids ticked for export
+
+async function startExport() {
+  $("#pick-list").innerHTML = '<p class="empty">正在读取对话列表…</p>';
+  $("#pick-search").value = "";
+  show("pick");
+  try { convs = await api().Conversations(current); } catch { convs = []; }
+  picked = new Set(convs.map((c) => c.id));
+  opened = new Set();
+  if (!convs.length) { run("export"); return; } // no list to show: pack everything
+  renderPick();
+}
+
+function visibleConvs() {
+  const q = $("#pick-search").value.trim().toLowerCase();
+  return q ? convs.filter((c) => (c.title + " " + c.group + " " + c.folder).toLowerCase().includes(q)) : convs;
+}
+
+function day(ms) {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+const MODES = {
+  Code: { name: "Code 模式", tag: "Claude Code" },
+  Codex: { name: "Codex 模式", tag: "写代码" },
+  Work: { name: "Work 模式", tag: "工作" },
+};
+let opened = new Set(); // projects shown expanded, as "mode|project"
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
+
+// tick or untick a set of conversations from a tri-state box
+function checkbox(items) {
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  const n = items.filter((c) => picked.has(c.id)).length;
+  box.checked = n === items.length;
+  box.indeterminate = n > 0 && n < items.length;
+  box.onclick = (e) => e.stopPropagation();
+  box.onchange = () => { items.forEach((c) => (box.checked ? picked.add(c.id) : picked.delete(c.id))); renderPick(); };
+  return box;
+}
+
+function renderPick() {
+  const list = visibleConvs();
+  const searching = $("#pick-search").value.trim() !== "";
+  // mode -> project -> conversations, each level in order of its newest conversation
+  const tree = new Map();
+  for (const c of list) {
+    if (!tree.has(c.mode)) tree.set(c.mode, new Map());
+    const m = tree.get(c.mode);
+    if (!m.has(c.group)) m.set(c.group, []);
+    m.get(c.group).push(c);
+  }
+  const box = $("#pick-list");
+  const top = box.scrollTop;
+  box.replaceChildren();
+  if (!list.length) box.innerHTML = '<p class="empty">没有找到匹配的对话</p>';
+  for (const [mode, projects] of tree) {
+    const all = [...projects.values()].flat();
+    const info = MODES[mode] || { name: mode, tag: "" };
+    const h = document.createElement("div");
+    h.className = "mode-h";
+    h.append(checkbox(all));
+    h.insertAdjacentHTML("beforeend", `<span>${esc(info.name)}</span><span class="tag">${esc(info.tag)}</span><span class="n">${all.length} 个对话 · ${projects.size} 个项目</span>`);
+    h.onclick = () => h.querySelector("input").click();
+    box.append(h);
+    for (const [name, items] of projects) {
+      const key = mode + "|" + name;
+      const open = searching || opened.has(key);
+      const p = document.createElement("div");
+      p.className = "proj" + (open ? " open" : "");
+      p.insertAdjacentHTML("beforeend", CHEV);
+      p.append(checkbox(items));
+      const folder = name === "无项目对话" ? "没有选文件夹时开的对话" : items[0].folder || "";
+      p.insertAdjacentHTML("beforeend", `<span class="name">${esc(name)}</span><span class="n">${items.length}</span><span class="path" title="${esc(folder)}">${esc(folder)}</span>`);
+      p.onclick = () => { opened.has(key) ? opened.delete(key) : opened.add(key); renderPick(); };
+      box.append(p);
+      if (!open) continue;
+      for (const c of items) {
+        const r = document.createElement("label");
+        r.className = "row";
+        r.title = c.folder || "";
+        r.innerHTML = `<input type="checkbox" ${picked.has(c.id) ? "checked" : ""}><span class="t">${esc(c.title)}</span><span class="d">${day(c.updated)}</span>`;
+        r.querySelector("input").onchange = (e) => { e.target.checked ? picked.add(c.id) : picked.delete(c.id); renderPick(); };
+        box.append(r);
+      }
+    }
+  }
+  box.scrollTop = top;
+  const pa = $("#pick-all");
+  pa.checked = list.length > 0 && list.every((c) => picked.has(c.id));
+  pa.indeterminate = !pa.checked && list.some((c) => picked.has(c.id));
+  $("#pick-count").textContent = `已选 ${picked.size} / ${convs.length} 个对话`;
+  $("#pick-go").disabled = picked.size === 0;
+  $("#pick-note").textContent = current === "claude"
+    ? "点项目可以展开看里面的对话。只列出 Code 模式的本地对话；Claude 普通聊天存在云端，登录同一账号即可看到；工作模式（Cowork）暂不支持迁移。"
+    : "点项目可以展开看里面的对话。Codex 模式和 Work 模式的本地对话都会列出；ChatGPT 普通聊天存在云端，登录同一账号即可看到。";
 }
 
 let plan = null; // the pack being imported and where its files go
@@ -483,7 +640,7 @@ async function run(kind) {
   setProgress(0, 0);
   let o;
   try {
-    o = kind === "export" ? await api().Export(current) : await api().ImportTo(current, plan.zip, plan.target);
+    o = kind === "export" ? await api().Export(current, convs.length ? [...picked] : null) : await api().ImportTo(current, plan.zip, plan.target);
   } catch (e) {
     o = { error: String(e) };
   }
@@ -492,11 +649,18 @@ async function run(kind) {
 
 document.querySelectorAll(".card").forEach((c) => c.addEventListener("click", () => openChoose(c.dataset.app)));
 document.querySelectorAll("[data-go=home]").forEach((b) => b.addEventListener("click", home));
-document.querySelectorAll("[data-do]").forEach((b) => b.addEventListener("click", () => (b.dataset.do === "import" ? startImport() : run("export"))));
+document.querySelectorAll("[data-do]").forEach((b) => b.addEventListener("click", () => (b.dataset.do === "import" ? startImport() : startExport())));
+$("#pick-search").addEventListener("input", renderPick);
+$("#pick-all").addEventListener("change", (e) => { visibleConvs().forEach((c) => (e.target.checked ? picked.add(c.id) : picked.delete(c.id))); renderPick(); });
+$("#pick-go").addEventListener("click", () => run("export"));
 document.querySelectorAll("[data-go=choose]").forEach((b) => b.addEventListener("click", () => show("choose")));
 $("#guide-change").addEventListener("click", async () => { plan.target = await api().PickFolder(plan.target); renderGuide(); });
 $("#guide-go").addEventListener("click", () => run("import"));
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("#v-choose").classList.contains("on")) home(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if ($("#v-choose").classList.contains("on")) home();
+  else if ($("#v-pick").classList.contains("on") && !$("#pick-search").value) show("choose");
+});
 
 window.addEventListener("load", () => {
   window.runtime.EventsOn("started", () => show("work"));

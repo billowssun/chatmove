@@ -81,12 +81,17 @@ func jsonEsc(s string) []byte {
 // lineRewriter replaces old paths with new ones on matching JSONL lines.
 type lineRewriter struct {
 	only  [][]byte // rewrite only lines containing one of these; nil = all lines
-	pairs [][2][]byte
+	pairs []rewritePair
+}
+
+type rewritePair struct {
+	from, to []byte
+	path     bool // a folder or file: only where the path ends, see pathEnds
 }
 
 func (lr *lineRewriter) add(from, to string) {
 	if from != "" && from != to {
-		lr.pairs = append(lr.pairs, [2][]byte{jsonEsc(from), jsonEsc(to)})
+		lr.pairs = append(lr.pairs, rewritePair{jsonEsc(from), jsonEsc(to), false})
 	}
 }
 
@@ -97,10 +102,47 @@ func (lr *lineRewriter) addPath(from, to string) {
 		return
 	}
 	f, t := jsonEsc(from), jsonEsc(to)
-	sep := []byte(`\\`)
-	lr.pairs = append(lr.pairs,
-		[2][]byte{append(append([]byte{}, f...), sep...), append(append([]byte{}, t...), sep...)},
-		[2][]byte{append(append([]byte{}, f...), '"'), append(append([]byte{}, t...), '"')})
+	lr.pairs = append(lr.pairs, rewritePair{f, t, true},
+		// a path in JSON that sits inside another JSON string, as in Codex's
+		// tool-call arguments: escaped twice
+		rewritePair{jsonEsc(string(f)), jsonEsc(string(t)), true})
+	// The same path with forward slashes, as in the file links Codex puts
+	// in its replies: [a.ts](D:/proj/src/a.ts).
+	if sf := strings.ReplaceAll(from, `\`, "/"); sf != from {
+		lr.pairs = append(lr.pairs, rewritePair{jsonEsc(sf), jsonEsc(strings.ReplaceAll(to, `\`, "/")), true})
+	}
+}
+
+// What can follow a path in a transcript: a backslash (a separator, or a
+// line break or quote escaped in JSON), the end of the string, or the
+// punctuation around a path in a message or a command, e.g.
+// [项目](D:\x), 'D:\x', D:\x，. Not a space: D:\a must not touch "D:\a b".
+var pathEnds = [][]byte{[]byte(`\`), []byte(`"`), []byte(`/`), []byte(`)`), []byte(`]`), []byte(`'`), []byte("`"),
+	[]byte(`>`), []byte(`<`), []byte(`*`), []byte(`}`), []byte(`#`), []byte(`!`), []byte(`?`), []byte(`,`), []byte(`;`), []byte(`|`), []byte(`，`), []byte(`。`), []byte(`）`), []byte(`、`), []byte(`：`), []byte(`；`), []byte(`」`), []byte(`》`)}
+
+func pathEndsAt(b []byte) bool {
+	for _, e := range pathEnds {
+		if bytes.HasPrefix(b, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// next finds where p next matches in l at or after pos, or -1.
+func (p rewritePair) next(l []byte, pos int) int {
+	for pos <= len(l) {
+		j := bytes.Index(l[pos:], p.from)
+		if j < 0 {
+			return -1
+		}
+		at := pos + j
+		if !p.path || pathEndsAt(l[at+len(p.from):]) {
+			return at
+		}
+		pos = at + 1
+	}
+	return -1
 }
 
 func (lr *lineRewriter) empty() bool { return lr == nil || len(lr.pairs) == 0 }
@@ -120,23 +162,31 @@ func (lr *lineRewriter) line(l []byte) []byte {
 	}
 	// One pass over the line: each spot is rewritten at most once, by the
 	// earliest pair that matches there, so a path already moved into the
-	// new folder is never rewritten again by a later, broader pair.
+	// new folder is never rewritten again by a later, broader pair. Each
+	// pair's next match is remembered, so a long line is scanned once per
+	// pair, not once per replacement.
 	var out []byte
 	pos := 0
+	next := make([]int, len(lr.pairs))
+	for i := range next {
+		next[i] = -2 // not looked for yet
+	}
 	for {
 		at, pick := -1, -1
 		for i, p := range lr.pairs {
-			j := bytes.Index(l[pos:], p[0])
-			if j >= 0 && (at < 0 || j < at) {
-				at, pick = j, i
+			if next[i] == -2 || (next[i] >= 0 && next[i] < pos) {
+				next[i] = p.next(l, pos)
+			}
+			if next[i] >= 0 && (at < 0 || next[i] < at) {
+				at, pick = next[i], i
 			}
 		}
 		if at < 0 {
 			break
 		}
-		out = append(out, l[pos:pos+at]...)
-		out = append(out, lr.pairs[pick][1]...)
-		pos += at + len(lr.pairs[pick][0])
+		out = append(out, l[pos:at]...)
+		out = append(out, lr.pairs[pick].to...)
+		pos = at + len(lr.pairs[pick].from)
 	}
 	if out == nil {
 		return l

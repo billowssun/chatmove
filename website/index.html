@@ -7,9 +7,6 @@
 <meta name="description" content="一键导出、导入 Claude Code 和 ChatGPT Codex 的本地聊天记录。换电脑，AI 不失忆。">
 <meta property="og:title" content="对话搬家">
 <meta property="og:description" content="换电脑，AI 不失忆。一键搬家 Claude Code 和 ChatGPT Codex 的聊天记录。">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=ZCOOL+QingKe+HuangYou&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: a moving-day manifest. Hero pairs the app window with a shipping tag;
    below, the "box contents", the three-step route, and the fine print, each set like labels on a carton. */
@@ -25,9 +22,9 @@
   --claude: #d0704f;
   --codex: #1d8a6b;
   --stamp: #b6402e;
-  --font-display: "ZCOOL QingKe HuangYou", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  --font-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --font-display: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-body: "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -63,7 +60,7 @@ p { margin: 0; }
 
 /* nav */
 nav .wrap { display: flex; align-items: center; justify-content: space-between; padding-block: 22px; }
-.logo { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 24px; text-decoration: none; }
+.logo { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 700; font-size: 24px; text-decoration: none; }
 .logo svg { width: 32px; height: 32px; }
 nav ul { display: flex; gap: 26px; list-style: none; margin: 0; padding: 0; font-size: 14.5px; color: var(--ink-2); }
 nav ul a { text-decoration: none; }
@@ -71,7 +68,7 @@ nav ul a:hover { color: var(--ink); }
 
 /* hero */
 .hero .wrap { display: grid; grid-template-columns: 1.02fr 1fr; gap: 56px; align-items: center; padding-block: 48px 88px; }
-.hero h1 { font-family: var(--font-display); font-weight: 400; font-size: clamp(48px, 7.4vw, 92px); line-height: 1.02; margin-top: 18px; letter-spacing: .01em; }
+.hero h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(44px, 6.6vw, 84px); line-height: 1.15; margin-top: 18px; letter-spacing: .01em; }
 .hero h1 .hl { color: var(--stamp); }
 .hero .lede { font-size: 18px; color: var(--ink-2); margin-top: 24px; max-width: 30em; }
 .cta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 34px; }
@@ -121,7 +118,7 @@ nav ul a:hover { color: var(--ink); }
   clip-path: polygon(14px 0, 100% 0, 100% 100%, 14px 100%, 0 50%);
 }
 .tag::before { content: ""; position: absolute; left: 12px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--paper); box-shadow: inset 0 0 0 2px rgba(0,0,0,.18); }
-.tag strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: 21px; letter-spacing: .04em; margin-bottom: 4px; }
+.tag strong { display: block; font-family: var(--font-display); font-weight: 700; font-size: 21px; letter-spacing: .04em; margin-bottom: 4px; }
 .tag dl { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; margin: 0; }
 .tag dt { opacity: .62; }
 .tag dd { margin: 0; font-weight: 600; }
@@ -130,14 +127,14 @@ nav ul a:hover { color: var(--ink); }
 section.block { border-top: 1px solid var(--rule); }
 section.block .wrap { padding-block: 84px; }
 .sec-head { display: grid; grid-template-columns: 220px 1fr; gap: 40px; align-items: baseline; margin-bottom: 44px; }
-.sec-head h2 { font-family: var(--font-display); font-weight: 400; font-size: clamp(32px, 4.4vw, 48px); line-height: 1.15; }
+.sec-head h2 { font-family: var(--font-display); font-weight: 700; font-size: clamp(32px, 4.4vw, 48px); line-height: 1.15; }
 .sec-head p { color: var(--ink-2); max-width: 36em; margin-top: 12px; }
 
 /* manifest */
 .manifest { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
 .carton { background: var(--card); border: 1px solid var(--rule); border-radius: 4px; position: relative; min-width: 0; }
 .carton header { display: flex; align-items: center; justify-content: space-between; padding: 18px 22px; border-bottom: 2px dashed var(--rule); }
-.carton header h3 { font-family: var(--font-display); font-weight: 400; font-size: 28px; display: flex; align-items: center; gap: 12px; }
+.carton header h3 { font-family: var(--font-display); font-weight: 700; font-size: 28px; display: flex; align-items: center; gap: 12px; }
 .carton header h3 i { width: 14px; height: 14px; border-radius: 3px; background: var(--c); }
 .carton header .mono { font-size: 12px; color: var(--ink-3); }
 .carton[data-k="claude"] { --c: var(--claude); }
@@ -187,7 +184,7 @@ details code { font-family: var(--font-mono); font-size: 13.5px; background: var
   display: grid; grid-template-columns: 1.3fr 1fr; background: var(--ink); color: var(--paper); border-radius: 18px; overflow: hidden;
 }
 .ticket .l { padding: 44px; }
-.ticket .l h2 { font-family: var(--font-display); font-weight: 400; font-size: clamp(36px, 5vw, 56px); line-height: 1.1; }
+.ticket .l h2 { font-family: var(--font-display); font-weight: 700; font-size: clamp(36px, 5vw, 56px); line-height: 1.1; }
 .ticket .l p { margin-top: 14px; opacity: .75; max-width: 30em; }
 .ticket .r { padding: 44px; border-left: 2px dashed color-mix(in srgb, var(--paper) 25%, transparent); display: flex; flex-direction: column; justify-content: center; gap: 14px; font-family: var(--font-mono); font-size: 13.5px; }
 .ticket .r div { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid color-mix(in srgb, var(--paper) 14%, transparent); padding-bottom: 10px; }
@@ -433,8 +430,8 @@ footer .wrap { padding-block: 28px 40px; border-top: 1px solid var(--rule); disp
         <div><span>大小</span>约 15 MB</div>
         <div><span>支持</span>Claude Code · ChatGPT Codex</div>
         <div><span>联网</span>不需要</div>
-        <a class="btn dl" href="/chatmove-windows-v1.1.0.exe" download="对话搬家.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>下载 对话搬家.exe</a>
-        <p class="pending">v1.1.0 · 首次运行如果出现"Windows 已保护你的电脑"，点"更多信息"→"仍要运行"。</p>
+        <a class="btn dl" href="/chatmove-windows-v1.2.0.exe" download="对话搬家.exe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>下载 对话搬家.exe</a>
+        <p class="pending">v1.2.0 · 首次运行如果出现"Windows 已保护你的电脑"，点"更多信息"→"仍要运行"。</p>
       </div>
     </div>
   </div>

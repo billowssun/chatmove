@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,8 @@ type claudeSessionMeta struct {
 	Archived bool
 	File     string // the local_*.json file
 	Rel      string // <account>/<organization> it sits under
+	Title    string
+	Updated  int64 // last activity, unix ms
 }
 
 type claudeAppState struct {
@@ -58,16 +61,19 @@ func loadClaudeApp() claudeAppState {
 					continue
 				}
 				var m struct {
-					CliSessionID string `json:"cliSessionId"`
-					Cwd          string `json:"cwd"`
-					IsArchived   bool   `json:"isArchived"`
+					CliSessionID   string  `json:"cliSessionId"`
+					Cwd            string  `json:"cwd"`
+					IsArchived     bool    `json:"isArchived"`
+					Title          string  `json:"title"`
+					LastActivityAt float64 `json:"lastActivityAt"`
 				}
 				if json.Unmarshal(b, &m) != nil || m.CliSessionID == "" {
 					continue
 				}
 				st.hasApp = true
 				rel, _ := filepath.Rel(root, filepath.Dir(f))
-				st.live[m.CliSessionID] = claudeSessionMeta{m.Cwd, m.IsArchived, f, filepath.ToSlash(rel)}
+				st.live[m.CliSessionID] = claudeSessionMeta{Cwd: m.Cwd, Archived: m.IsArchived, File: f, Rel: filepath.ToSlash(rel),
+					Title: m.Title, Updated: int64(m.LastActivityAt)}
 			}
 		}
 	}
@@ -141,63 +147,146 @@ const claudeMetaPrefix = "claude/app-sessions/"
 // claudeMetaImport is one desktop-app metadata file from a pack, with the
 // working folder it should point at on this machine.
 type claudeMetaImport struct {
-	rel string         // <account>/<organization>
+	rel string         // <account>/<organization> on the old machine
 	obj map[string]any // the original local_*.json
 	sid string         // cliSessionId
 	cwd string         // working folder on this machine
+	rw  *lineRewriter  // old paths -> new ones, for the other path fields
+}
+
+// errClaudeNoList means the desktop app is installed but the signed-in
+// account has no conversation list folder yet.
+var errClaudeNoList = errors.New("Claude 桌面版里当前登录的账号还没有对话列表：请先打开 Claude，登录后进入 Code 页面一次，然后再导入同一个压缩包（已导入的不会重复）")
+
+// claudeActiveDir finds the folder the desktop app reads its conversation
+// list from right now: <root>/<signed-in account>/<organization>.
+//
+// The app only shows the list of the account it is signed in to, and the new
+// machine is often signed in to a different account than the old one, so the
+// pack's own <account>/<organization> cannot be trusted. The signed-in
+// account is the lastKnownAccountUuid in the app's config.json next to the
+// list; among its organizations (and across installs, when both the
+// installer and the Store build are present) the one used most recently wins.
+func claudeActiveDir(oldRel string) string {
+	type cand struct {
+		dir    string
+		known  bool  // under the signed-in account
+		latest int64 // newest list entry inside, or the folder's own time
+	}
+	_, oldOrg, _ := strings.Cut(oldRel, "/")
+	var cands []cand
+	signedIn := false
+	for _, root := range claudeMetaRoots() {
+		if !dirExists(root) {
+			continue
+		}
+		var cfg struct {
+			Account string `json:"lastKnownAccountUuid"`
+		}
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(root), "config.json")); err == nil {
+			json.Unmarshal(b, &cfg)
+		}
+		signedIn = signedIn || cfg.Account != ""
+		orgs, _ := filepath.Glob(filepath.Join(root, "*", "*"))
+		for _, d := range orgs {
+			if !dirExists(d) {
+				continue
+			}
+			c := cand{dir: d, known: cfg.Account != "" && strings.EqualFold(filepath.Base(filepath.Dir(d)), cfg.Account)}
+			if info, err := os.Stat(d); err == nil {
+				c.latest = info.ModTime().UnixNano()
+			}
+			files, _ := filepath.Glob(filepath.Join(d, "local_*.json"))
+			for _, f := range files {
+				if info, err := os.Stat(f); err == nil && info.ModTime().UnixNano() > c.latest {
+					c.latest = info.ModTime().UnixNano()
+				}
+			}
+			cands = append(cands, c)
+		}
+	}
+	best := -1
+	for i, c := range cands {
+		if best < 0 {
+			best = i
+			continue
+		}
+		b := cands[best]
+		switch {
+		case c.known != b.known:
+			if c.known {
+				best = i
+			}
+		case c.latest != b.latest:
+			if c.latest > b.latest {
+				best = i
+			}
+		case filepath.Base(c.dir) == oldOrg: // same organization as before
+			best = i
+		}
+	}
+	if best < 0 || (signedIn && !cands[best].known) {
+		return "" // the signed-in account has no list folder yet
+	}
+	return cands[best].dir
+}
+
+// Fields of a list entry that only make sense on the machine and in the app
+// session that wrote them: an open turn, a browser tab, a remote-control
+// bridge, crash marks. Carried over they can make the app treat an imported
+// conversation as still running or broken.
+var claudeRuntimeKeys = []string{
+	"turnOpenAt", "chromeTabGroupId", "bridgeSessionIds", "remoteControlUserEnabled",
+	"steeredByRemoteClient", "interruptedAwaitingPerson", "priorErrorMark", "queryCrashes",
+	"pendingSystemReminder", "terminalClaudeTabOrdinal",
 }
 
 // writeClaudeMeta adds the desktop app's list entries for imported
-// conversations. It skips conversations already listed or removed here, and
-// returns how many it wrote.
+// conversations to the list the app shows now. It skips conversations
+// already in that list or deleted here, and returns how many it wrote.
 func writeClaudeMeta(metas []claudeMetaImport, local claudeAppState) (int, error) {
-	var roots []string
+	if len(metas) == 0 {
+		return 0, nil
+	}
+	installed := false
 	for _, r := range claudeMetaRoots() {
-		if dirExists(r) {
-			roots = append(roots, r)
+		if dirExists(filepath.Dir(r)) {
+			installed = true
 		}
 	}
-	if len(roots) == 0 || len(metas) == 0 {
+	if !installed {
 		return 0, nil // no desktop app here; the CLI finds transcripts on its own
 	}
-	// Prefer the same account/organization folder; fall back to the only one
-	// this machine has.
-	var only string
-	if dirs, _ := filepath.Glob(filepath.Join(roots[0], "*", "*")); len(dirs) == 1 {
-		only = dirs[0]
+	dir := claudeActiveDir(metas[0].rel)
+	if dir == "" {
+		return 0, errClaudeNoList
+	}
+	// What this list already holds: an entry kept under another account does
+	// not count, the app would not show it.
+	listed := map[string]bool{}
+	files, _ := filepath.Glob(filepath.Join(dir, "local_*.json"))
+	for _, f := range files {
+		var m struct {
+			CliSessionID string `json:"cliSessionId"`
+		}
+		if b, err := os.ReadFile(f); err == nil && json.Unmarshal(b, &m) == nil {
+			listed[m.CliSessionID] = true
+		}
 	}
 	written := 0
 	for _, m := range metas {
-		if _, listed := local.live[m.sid]; listed || local.deleted[m.sid] {
+		if listed[m.sid] || local.deleted[m.sid] {
 			continue
 		}
-		dir := ""
-		for _, r := range roots {
-			if d := filepath.Join(r, filepath.FromSlash(m.rel)); dirExists(d) {
-				dir = d
-				break
-			}
-		}
-		if dir == "" {
-			dir = only
-		}
-		if dir == "" {
-			dir = filepath.Join(roots[0], filepath.FromSlash(m.rel))
-		}
 		id := str(m.obj["sessionId"])
-		if !strings.HasPrefix(id, "local_") {
+		if !strings.HasPrefix(id, "local_") || local.deleted[strings.TrimPrefix(id, "local_")] {
 			continue
 		}
 		dst := filepath.Join(dir, id+".json")
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		for _, k := range []string{"cwd", "originCwd", "gitAnchorsFolderRealpath"} {
-			if _, ok := m.obj[k]; ok {
-				m.obj[k] = m.cwd
-			}
-		}
-		b, err := json.Marshal(m.obj)
+		b, err := claudeMetaFor(m)
 		if err != nil {
 			return written, err
 		}
@@ -207,7 +296,36 @@ func writeClaudeMeta(metas []claudeMetaImport, local claudeAppState) (int, error
 		if err := writeAtomic(dst, b); err != nil {
 			return written, err
 		}
+		listed[m.sid] = true
 		written++
 	}
 	return written, nil
+}
+
+// claudeMetaFor rewrites a packed list entry for this machine: every old
+// path in it (project folder, shell folders, git anchors, recent folders ...)
+// now points at the new place, and runtime-only fields are dropped.
+func claudeMetaFor(m claudeMetaImport) ([]byte, error) {
+	b, err := json.Marshal(m.obj)
+	if err != nil {
+		return nil, err
+	}
+	if !m.rw.empty() {
+		obj := map[string]any{}
+		if json.Unmarshal(m.rw.line(b), &obj) == nil {
+			m.obj = obj
+		}
+	}
+	for _, k := range []string{"cwd", "originCwd", "gitAnchorsFolderRealpath"} {
+		if _, ok := m.obj[k]; ok || k == "cwd" {
+			m.obj[k] = m.cwd
+		}
+	}
+	if fp, ok := m.obj["folderPlace"].(map[string]any); ok {
+		fp["cwd"], fp["realPath"] = m.cwd, m.cwd
+	}
+	for _, k := range claudeRuntimeKeys {
+		delete(m.obj, k)
+	}
+	return json.Marshal(m.obj)
 }

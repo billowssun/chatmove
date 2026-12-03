@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"crypto/md5"
 	"crypto/rand"
 	"database/sql"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -39,6 +41,10 @@ type codexVisible struct {
 	cwd    map[string]string     // their working folders
 	places map[string]codexPlace // top-level threads only
 	hidden int                   // top-level threads the user removed or archived
+	top    map[string]string     // kept child thread -> its top-level thread
+	title  map[string]string     // top-level threads: the title the sidebar shows
+	recent map[string]int64      // top-level threads: last activity, unix ms
+	work   map[string]bool       // top-level threads started in ChatGPT's Work mode
 }
 
 func normPath(p string) string {
@@ -132,17 +138,26 @@ func codexSidebar(codexDir string) (v codexVisible, ok bool) {
 		cwd, kind string
 		archived  bool
 		preview   bool
+		title     string
+		recent    int64
+		rollout   string
+		origin    string // which app started it: Codex, or ChatGPT's Work mode
 	}
 	threads := map[string]thread{}
-	rows, err := db.Query(`select id, coalesce(cwd, ''), coalesce(archived, 0), coalesce(preview, '') <> '', coalesce(thread_source, '') from threads`)
+	rows, err := db.Query(`select id, coalesce(cwd, ''), coalesce(archived, 0), coalesce(preview, '') <> '', coalesce(thread_source, ''),
+		coalesce(nullif(name, ''), nullif(title, ''), preview, ''), coalesce(updated_at_ms, updated_at * 1000, 0), coalesce(rollout_path, ''), coalesce(originator, '') from threads`)
+	if err != nil { // an older Codex without the title columns
+		rows, err = db.Query(`select id, coalesce(cwd, ''), coalesce(archived, 0), coalesce(preview, '') <> '', coalesce(thread_source, ''),
+			coalesce(preview, ''), 0, coalesce(rollout_path, ''), '' from threads`)
+	}
 	if err != nil {
 		return v, false
 	}
 	for rows.Next() {
-		var id, cwd, kind string
-		var archived, preview bool
-		if rows.Scan(&id, &cwd, &archived, &preview, &kind) == nil {
-			threads[id] = thread{cwd, kind, archived, preview}
+		var t thread
+		var id string
+		if rows.Scan(&id, &t.cwd, &t.archived, &t.preview, &t.kind, &t.title, &t.recent, &t.rollout, &t.origin) == nil {
+			threads[id] = t
 		}
 	}
 	rows.Close()
@@ -155,6 +170,14 @@ func codexSidebar(codexDir string) (v codexVisible, ok bool) {
 			}
 		}
 		rows.Close()
+	}
+	child := func(t thread) bool { return t.kind == "subagent" || t.kind == "guardian_review" }
+	// Approval reviews and other sub-agents without a spawn edge name their
+	// parent only in their own rollout's first line.
+	for id, t := range threads {
+		if child(t) && parent[id] == "" && t.rollout != "" {
+			parent[id] = rolloutParent(t.rollout)
+		}
 	}
 
 	projectless := map[string]bool{}
@@ -173,15 +196,18 @@ func codexSidebar(codexDir string) (v codexVisible, ok bool) {
 		saved[normPath(str(r))] = str(r)
 	}
 
-	v = codexVisible{keep: map[string]bool{}, places: map[string]codexPlace{}, cwd: map[string]string{}}
+	v = codexVisible{keep: map[string]bool{}, places: map[string]codexPlace{}, cwd: map[string]string{},
+		top: map[string]string{}, title: map[string]string{}, recent: map[string]int64{}, work: map[string]bool{}}
 	defer func() {
 		for id := range v.keep {
 			v.cwd[id] = threads[id].cwd
 		}
 	}()
-	child := func(t thread) bool { return t.kind == "subagent" || t.kind == "guardian_review" }
 	for id, t := range threads {
 		topLevel := !child(t) && parent[id] == ""
+		if !topLevel {
+			continue // shown inside its parent, never on its own: rides along below
+		}
 		if t.archived || !t.preview {
 			if topLevel {
 				v.hidden++
@@ -208,6 +234,8 @@ func codexSidebar(codexDir string) (v codexVisible, ok bool) {
 		}
 		v.keep[id] = true
 		v.places[id] = place
+		v.title[id], v.recent[id] = t.title, t.recent
+		v.work[id] = strings.Contains(strings.ToLower(t.origin), "work")
 	}
 	// Children ride along with a visible ancestor.
 	for id := range threads {
@@ -217,11 +245,37 @@ func codexSidebar(codexDir string) (v codexVisible, ok bool) {
 		for p, hops := parent[id], 0; p != "" && hops < 20; p, hops = parent[p], hops+1 {
 			if v.keep[p] && v.places[p].Kind != "" {
 				v.keep[id] = true
+				v.top[id] = p
 				break
 			}
 		}
 	}
 	return v, true
+}
+
+var parentRe = regexp.MustCompile(`"parent_thread_id":"([0-9a-f-]{36})"`)
+
+// rolloutParent reads the parent thread a sub-agent rollout names in its
+// first line (its session metadata).
+func rolloutParent(path string) string {
+	f, err := os.Open(path)
+	if err != nil { // Codex compresses old rollouts and keeps the old name
+		path += ".zst"
+		if f, err = os.Open(path); err != nil {
+			return ""
+		}
+	}
+	defer f.Close()
+	r, done, err := openRollout(path, f)
+	if err != nil {
+		return ""
+	}
+	defer done()
+	line, _ := bufio.NewReaderSize(r, 1<<16).ReadSlice('\n')
+	if m := parentRe.FindSubmatch(line); m != nil {
+		return string(m[1])
+	}
+	return ""
 }
 
 func uuidV7() string {

@@ -27,7 +27,7 @@ func TestRealRoundTrip(t *testing.T) {
 			before := GetStats(app, src)
 			zipPath := filepath.Join(tmp, string(app)+".zip")
 			var calls int
-			res, err := Export(app, src, zipPath, func(d, total int64) { calls++ })
+			res, err := Export(app, src, zipPath, nil, func(d, total int64) { calls++ })
 			if err != nil {
 				t.Fatal(err)
 			}

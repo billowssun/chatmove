@@ -11,3 +11,7 @@ conflicts/
 
 .vercel
 .env*
+
+# internal notes and copywriting: keep them out of the repository
+*文案*.md
+notes/

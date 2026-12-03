@@ -194,6 +194,7 @@ type Result struct {
 	SkippedFolders []string `json:"skippedFolders"` // working folders too broad to pack
 	Outputs        int      `json:"outputs"`        // files written outside the working folders
 	OutputBytes    int64    `json:"outputBytes"`
+	Listed         int      `json:"listed"` // Claude desktop-app list entries added
 	Target         string   `json:"target"` // folder the files were put in
 	BackupDir      string   `json:"backupDir"`
 	Note           string   `json:"note"`
@@ -256,11 +257,35 @@ func pickCwds(cands map[string][]string) map[string]string {
 	return out
 }
 
-func Export(app App, p Paths, out string, prog Progress) (*Result, error) {
+// storedExt are formats that are compressed already. Project folders of
+// video and design work are mostly these, and running them through deflate
+// again makes an export many times slower for almost no gain.
+var storedExt = map[string]bool{}
+
+func init() {
+	for _, e := range strings.Fields(`.zst .zip .7z .rar .gz .tgz .bz2 .xz .br
+		.mp4 .mov .m4v .mkv .webm .avi .flv .wmv .mpg .mpeg .ts
+		.mp3 .m4a .aac .ogg .opus .flac .wma
+		.png .jpg .jpeg .gif .webp .avif .heic .ico
+		.pdf .docx .xlsx .pptx .woff .woff2 .jar .apk .whl .exe .dll .pack`) {
+		storedExt[e] = true
+	}
+}
+
+// Export packs the conversations picked by id (nil: every one the app
+// lists) into out.
+func Export(app App, p Paths, out string, pick []string, prog Progress) (*Result, error) {
 	cfg := p.config(app)
 	files, err := newMapper(cfg).scan()
 	if err != nil {
 		return nil, err
+	}
+	var chosen map[string]bool
+	if pick != nil {
+		chosen = map[string]bool{}
+		for _, id := range pick {
+			chosen[id] = true
+		}
 	}
 	home, _ := os.UserHomeDir()
 	info := packInfo{Version: 2, App: app, Machine: cfg.Machine, Created: time.Now(), Home: home}
@@ -271,6 +296,9 @@ func Export(app App, p Paths, out string, prog Progress) (*Result, error) {
 	if app == AppClaude {
 		st := loadClaudeApp()
 		info.Removed = dropRemoved(files, st)
+		if chosen != nil {
+			selectClaude(files, chosen)
+		}
 		info.Cwds = claudeProjectCwds(files, st)
 		// The desktop app lists a conversation only through its metadata file.
 		for rel := range files {
@@ -299,6 +327,9 @@ func Export(app App, p Paths, out string, prog Progress) (*Result, error) {
 	}
 	if app == AppCodex {
 		vis, ok := codexSidebar(p.CodexDir)
+		if ok && chosen != nil {
+			selectCodex(&vis, chosen)
+		}
 		if ok {
 			for rel := range files {
 				if id := sessionID(app, rel); id != "" && !vis.keep[id] {
@@ -382,8 +413,14 @@ func Export(app App, p Paths, out string, prog Progress) (*Result, error) {
 	for _, rel := range keys {
 		lf := files[rel]
 		method := zip.Deflate
-		if strings.HasSuffix(rel, ".zst") {
-			method = zip.Store
+		if storedExt[strings.ToLower(path.Ext(rel))] {
+			method = zip.Store // already compressed: deflating only costs time
+		}
+		if strings.HasSuffix(rel, "/") { // an empty folder
+			if _, err := zw.CreateHeader(&zip.FileHeader{Name: rel, Method: zip.Store, Modified: time.Unix(0, lf.mtime)}); err != nil {
+				return fail(err)
+			}
+			continue
 		}
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: rel, Method: method, Modified: time.Unix(0, lf.mtime)})
 		if err != nil {
@@ -536,12 +573,18 @@ func planClaude(entries []*zip.File, info packInfo, target string) (importPlan, 
 			r.place(c)
 		}
 	}
-	rw := r.rewriter() // every moved folder, wherever a transcript mentions it
+	// every moved folder and file, wherever a transcript mentions it
+	base, outs := r.rewriter(), r.outputPairs(entries, info.Home)
+	rw := base.with(outs...)
 	// A listed conversation keeps one folder: whatever its transcript recorded
 	// as the working folder now means the folder from its metadata.
 	sessRw := map[string]*lineRewriter{}
 	for sid, nc := range sessNew {
-		sessRw[sid] = rw.with([2]string{txCwd[sid], nc}, [2]string{cwds[projOf[sid]], nc})
+		pairs := append(append([][2]string{}, outs...), [2]string{txCwd[sid], nc}, [2]string{cwds[projOf[sid]], nc})
+		sessRw[sid] = base.with(pairs...)
+	}
+	for i := range metas { // the list entry's other paths move the same way
+		metas[i].rw = sessRw[metas[i].sid]
 	}
 
 	local := loadClaudeApp()
@@ -592,7 +635,7 @@ func planCodex(entries []*zip.File, info packInfo, target string) (importPlan, *
 	for _, pl := range info.CodexPlaces {
 		r.place(pl.Root)
 	}
-	rw := r.rewriter()
+	rw := r.rewriter().with(r.outputPairs(entries, info.Home)...)
 	return importPlan{
 		target: func(name string) (string, *lineRewriter) {
 			if !rw.empty() && strings.Contains(name, "/rollout-") {
@@ -636,10 +679,13 @@ func Import(app App, p Paths, zipPath, target string, prog Progress) (*Result, e
 
 	var entries []*zip.File
 	var index *zip.File
+	var emptyDirs []string
 	var total int64
 	prefix := string(app) + "/"
 	for _, f := range zr.File {
 		switch {
+		case f.FileInfo().IsDir() && strings.HasPrefix(f.Name, workspacePrefix) && !strings.Contains(f.Name, ".."):
+			emptyDirs = append(emptyDirs, strings.TrimSuffix(f.Name, "/"))
 		case f.FileInfo().IsDir() || f.Name == packInfoName:
 		case f.Name == "codex/session_index.jsonl":
 			index = f
@@ -776,6 +822,9 @@ func Import(app App, p Paths, zipPath, target string, prog Progress) (*Result, e
 	}
 	res.Sessions = len(ids)
 	res.Removed = len(removed)
+	for _, d := range emptyDirs {
+		os.MkdirAll(r.place(workspaceOrigin(d, info.Home)), 0755)
+	}
 
 	if app == AppCodex {
 		if index != nil {
@@ -797,6 +846,7 @@ func Import(app App, p Paths, zipPath, target string, prog Progress) (*Result, e
 	}
 	if app == AppClaude {
 		n, err := writeClaudeMeta(plan.metas, loadClaudeApp())
+		res.Listed = n
 		switch {
 		case err != nil:
 			res.Note = "记录已导入，但没能写入 Claude 的会话列表（" + err.Error() + "）。"
