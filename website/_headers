@@ -2,3 +2,8 @@
   Content-Type: application/octet-stream
   Content-Disposition: attachment; filename="chatmove.exe"; filename*=UTF-8''%E5%AF%B9%E8%AF%9D%E6%90%AC%E5%AE%B6.exe
   Cache-Control: public, max-age=86400
+# 只让正式域名进搜索，Cloudflare 的临时网址不收录
+https://:project.pages.dev/*
+  X-Robots-Tag: noindex
+https://:version.:project.pages.dev/*
+  X-Robots-Tag: noindex
